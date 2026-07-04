@@ -1,6 +1,6 @@
 # Agent Atelier
 
-A small meta-toolkit that **authors and audits GitHub Copilot custom agents and skills** to one house standard. It is itself made of Copilot agents: two builders that interview you and generate files, and two reviewers that read those files and report what to fix.
+A small meta-toolkit that **authors and audits custom agents and skills** to one house standard — for both **GitHub Copilot** and **Claude Code**. It is itself made of those agents: two builders that interview you and generate files, and two reviewers that read those files and report what to fix. The two tracks share one philosophy and one house standard; they differ only in the host conventions they target.
 
 Everything here is **static** — it works on the *definition files*, not on a running agent. That shapes both what it's good at and what it can't do (see [Scope & limits](#scope--limits)).
 
@@ -8,7 +8,9 @@ Everything here is **static** — it works on the *definition files*, not on a r
 
 ## What's in the box
 
-Under `.github/agents/`:
+The same four roles ship for each host. Pick the track that matches your tool.
+
+**Copilot track** — under `.github/agents/` (files are `<name>.agent.md`):
 
 | Agent | Role |
 |---|---|
@@ -17,7 +19,16 @@ Under `.github/agents/`:
 | `skill-builder` | Generates a Copilot Agent Skill (`.github/skills/<name>/SKILL.md`) — **procedural** or **reference/spec**. |
 | `skill-reviewer` | Audits an existing skill (either kind). |
 
-Plus an **SDLC track** (early pilot) under `.github/skills/` and `.github/sdlc/`:
+**Claude Code track** — under `.claude/agents/` (files are `<name>.md`):
+
+| Subagent | Role |
+|---|---|
+| `agent-builder` | Interviews you one question at a time and generates a Claude Code subagent (`.claude/agents/<name>.md`). |
+| `agent-reviewer` | Audits an existing subagent against the house standard; reports findings by severity, or applies fixes on request. |
+| `skill-builder` | Generates a Claude Code Agent Skill (`.claude/skills/<name>/SKILL.md`) — **procedural** or **reference/spec**. |
+| `skill-reviewer` | Audits an existing skill (either kind). |
+
+Plus an **SDLC track** (early pilot, Copilot-only for now) under `.github/skills/` and `.github/sdlc/`:
 - `apply-sdlc-conventions` (build-time skill), `load-sdlc-artifacts` (input-loader skill)
 - `source-map.schema.yaml` — an index of a project's SDLC **artifact documents** (requirements, specs, architecture, api, design, …) that stage agents read to locate inputs
 - `lld-generator` — the pilot stage agent (generates a low-level design from upstream artifacts)
@@ -26,10 +37,12 @@ Plus an **SDLC track** (early pilot) under `.github/skills/` and `.github/sdlc/`
 
 ## Using it in your project
 
-1. **Copy** `.github/agents/` (and, if you want the SDLC track, `.github/skills/` and `.github/sdlc/`) into your repository's `.github/`.
-2. **Open the repo in VS Code** with GitHub Copilot. The custom agents appear in the Copilot Chat agent picker.
-3. **To create** an agent or skill — select `agent-builder` (or `skill-builder`) and describe, in as much or as little prose as you like, what you want. It asks the smallest number of questions needed to remove ambiguity, then writes the file. Say *"use defaults"* to skip ahead.
-4. **To review** — select `agent-reviewer` (or `skill-reviewer`) and point it at a file (e.g. *"review `.github/agents/deploy.agent.md`"*). It returns a severity-grouped report. Add *"and fix the blockers"* to have it apply the minimal edits.
+1. **Copy the track you want** into your repository:
+   - Copilot → `.github/agents/` (and, for the SDLC track, `.github/skills/` and `.github/sdlc/`).
+   - Claude Code → `.claude/agents/`.
+2. **Open the repo in the matching host.** Copilot custom agents appear in the Copilot Chat agent picker; Claude Code subagents are auto-delegated from their `description` and can be called explicitly with `@agent-agent-builder` (or by asking to "use agent-builder").
+3. **To create** an agent/subagent or skill — invoke `agent-builder` (or `skill-builder`) and describe, in as much or as little prose as you like, what you want. It asks the smallest number of questions needed to remove ambiguity, then writes the file. Say *"use defaults"* to skip ahead.
+4. **To review** — invoke `agent-reviewer` (or `skill-reviewer`) and point it at a file (e.g. *"review `.claude/agents/deploy.md`"*). It returns a severity-grouped report. Add *"and fix the blockers"* to have it apply the minimal edits.
 
 The builders are interactive by design (they interview). The reviewers run autonomously and just report.
 
@@ -55,8 +68,19 @@ Findings come out as **Blocker / Should-fix / Nit** with `file:line` locations a
 
 - Frontmatter, then body: **Constraints → Inputs → Process → Output → (optional Examples)**. No title or intro that merely restates the description.
 - Written as **directives** — imperative, one rule per line, reachable enums; every advertised output tied to a step that produces it.
-- **Least privilege** tools; an agent that only delegates to subagents needs none.
+- **Least privilege** tools; an agent that only delegates to subagents grants just the delegation tool.
 - Skills are model-invoked from their `description`, so that line is written to be specific and trigger-worthy.
+
+The standard is one philosophy expressed in each host's dialect. The two tracks differ only where the hosts do:
+
+| | Copilot track | Claude Code track |
+|---|---|---|
+| Agent file | `.github/agents/<name>.agent.md` | `.claude/agents/<name>.md` |
+| Skill file | `.github/skills/<name>/SKILL.md` | `.claude/skills/<name>/SKILL.md` |
+| `tools` | quoted lowercase array (`["read", "search", "edit"]`) | comma-separated capitalized names (`Read, Grep, Glob, Edit`) |
+| Subagent handoff | `agents:` / `handoffs` | the `Agent` tool (nested subagents) |
+| Context isolation | `context: fork` skill | `context: fork` skill **or** a separate subagent via `Agent` |
+| Skill invocation | Copilot auto-loads from `description` | Claude auto-loads from `description`; `Skill` tool / `/name` |
 
 ---
 
@@ -65,12 +89,12 @@ Findings come out as **Blocker / Should-fix / Nit** with `file:line` locations a
 Worth knowing before you rely on it:
 
 - **Static only.** It reads definition files; it never runs the agent or exercises its behavior. Failures that only surface at runtime (a tool that errors in practice, a prompt the model misreads) are outside its reach. It reasons about *predictability*, it doesn't *measure* it.
-- **Copilot only, today.** It targets `.github/agents/*.agent.md` and `.github/skills/`. Claude Code parity is planned but not yet shipped. Running these reviewers against a different convention (e.g. Claude subagents) will produce false "violations."
-- **Skill invocation is soft.** Copilot decides when to load a skill from its `description`; nothing here can guarantee a skill fires at the right moment.
+- **Two hosts, per-track.** The Copilot track targets `.github/agents/*.agent.md` and `.github/skills/`; the Claude Code track targets `.claude/agents/*.md` and `.claude/skills/`. Run a track's reviewer only against files in its own convention — pointing the Claude reviewer at a Copilot `.agent.md` (or vice versa) will produce false "violations."
+- **Skill invocation is soft.** Both hosts decide when to load a skill from its `description`; nothing here can guarantee a skill fires at the right moment.
 - **The reviewers are LLM-driven and advisory.** Findings cite `file:line`, but they can occasionally over- or under-flag; treat a report as a strong first pass, not a verdict. Sanity-check before mass-applying fixes.
 - **Deliberately out of scope.** Persona/tone consistency; numeric scoring; behavioral/eval test harnesses; and several situational checks left out to avoid noise (output pagination/verbosity limits, prompt-injection hygiene, instruction-altitude calibration, example canonicality). These are real dimensions — they're just not here.
-- **The SDLC track is a pilot.** One stage (`lld-generator`) is proven end-to-end; the rest of the lifecycle isn't built yet. The "source map" is an artifact-document index, not a full stage/orchestration manifest.
-- **Some Copilot frontmatter is host-divergent.** Optional skill fields differ between the GitHub cloud agent and the VS Code surface; validate against your target.
+- **The SDLC track is a pilot, and Copilot-only.** One stage (`lld-generator`) is proven end-to-end; the rest of the lifecycle isn't built yet, and the track hasn't been ported to Claude Code. The "source map" is an artifact-document index, not a full stage/orchestration manifest.
+- **Some frontmatter is host-divergent.** Optional fields differ between hosts (and, within Copilot, between the GitHub cloud agent and the VS Code surface); validate against your target.
 
 ---
 
